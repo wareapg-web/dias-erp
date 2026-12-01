@@ -101,6 +101,9 @@ function permanentTargets(personnel = [], audience = 'permanent') {
     )
 }
 
+/** Κυανό header μόνο σε Σ, Λοιπά Σύνολο, Τιμολόγιο Σύνολο (μόνιμοι και έκτακτοι). */
+const HEADER_CYAN_KEYS = new Set(['sigma', 'other', 'invoice'])
+
 const METRIC_ROWS = [
   {
     key: 'sigma',
@@ -271,8 +274,15 @@ function saveOrder(ids, audience = 'permanent') {
   }
 }
 
-function defaultColOrder() {
-  return METRIC_ROWS.map((m) => m.key)
+/** Στήλες που εμφανίζονται στον Πίνακα Εκτάκτων (με αυτή τη σειρά ως default). */
+const TEMPORARY_COL_KEYS = ['sigma', 'yL', 'yTim', 'pi', 'other', 'invoice']
+
+function colOrderStorageKey(audience) {
+  return audience === 'temporary' ? `${COL_ORDER_KEY}:temporary` : COL_ORDER_KEY
+}
+
+function defaultColOrder(audience = 'permanent') {
+  return audience === 'temporary' ? [...TEMPORARY_COL_KEYS] : METRIC_ROWS.map((m) => m.key)
 }
 
 /** Νέες στήλες αριστερά από Λοιπά / Τιμολόγιο, μόνο αν δεν τις έχει ήδη σύρει ο χρήστης. */
@@ -292,10 +302,10 @@ function placeNewChargeCols(ordered, savedKeys) {
   return list
 }
 
-function loadColOrder() {
-  const defaults = defaultColOrder()
+function loadColOrder(audience = 'permanent') {
+  const defaults = defaultColOrder(audience)
   try {
-    const raw = localStorage.getItem(COL_ORDER_KEY)
+    const raw = localStorage.getItem(colOrderStorageKey(audience))
     if (!raw) return defaults
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return defaults
@@ -312,15 +322,16 @@ function loadColOrder() {
     for (const k of defaults) {
       if (!seen.has(k)) ordered.push(k)
     }
+    if (audience === 'temporary') return ordered
     return placeNewChargeCols(ordered, parsed.map(String))
   } catch {
     return defaults
   }
 }
 
-function saveColOrder(keys) {
+function saveColOrder(keys, audience = 'permanent') {
   try {
-    localStorage.setItem(COL_ORDER_KEY, JSON.stringify(keys.map(String)))
+    localStorage.setItem(colOrderStorageKey(audience), JSON.stringify(keys.map(String)))
   } catch {
     /* ignore */
   }
@@ -565,7 +576,12 @@ export default function EarningsBoardModal({
   const [rows, setRows] = useState([])
   const [density, setDensity] = useState(() => loadDensity())
   const [widths, setWidths] = useState(() => loadWidths())
-  const [colOrder, setColOrder] = useState(() => loadColOrder())
+  // Ξεχωριστή σειρά στηλών ανά κατηγορία (μόνιμοι / έκτακτοι)
+  const [colOrders, setColOrders] = useState(() => ({
+    permanent: loadColOrder('permanent'),
+    temporary: loadColOrder('temporary'),
+  }))
+  const colOrder = audience === 'temporary' ? colOrders.temporary : colOrders.permanent
   const [dragOverId, setDragOverId] = useState(null)
   const [colDragOverKey, setColDragOverKey] = useState(null)
   const [exportChoiceOpen, setExportChoiceOpen] = useState(false)
@@ -577,8 +593,8 @@ export default function EarningsBoardModal({
   const metrics = useMemo(() => {
     const ordered = metricsInOrder(colOrder)
     if (audience !== 'temporary') return ordered
-    const allow = ['sigma', 'yL', 'yTim', 'pi', 'other', 'invoice']
-    return allow.map((key) => ordered.find((m) => m.key === key)).filter(Boolean)
+    const allow = new Set(TEMPORARY_COL_KEYS)
+    return ordered.filter((m) => allow.has(m.key))
   }, [colOrder, audience])
   const personnelKey = useMemo(
     () => personnelIdFingerprint(personnel, audience),
@@ -712,18 +728,20 @@ export default function EarningsBoardModal({
 
   const reorderColumns = useCallback((fromKey, toKey) => {
     if (!fromKey || !toKey || fromKey === toKey) return
-    setColOrder((prev) => {
-      const base = prev?.length ? prev.slice() : defaultColOrder()
+    const scope = audience === 'temporary' ? 'temporary' : 'permanent'
+    setColOrders((prev) => {
+      const current = prev[scope]
+      const base = current?.length ? current.slice() : defaultColOrder(scope)
       const fromIdx = base.indexOf(String(fromKey))
       const toIdx = base.indexOf(String(toKey))
       if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return prev
       const next = base.slice()
       const [item] = next.splice(fromIdx, 1)
       next.splice(toIdx, 0, item)
-      saveColOrder(next)
-      return next
+      saveColOrder(next, scope)
+      return { ...prev, [scope]: next }
     })
-  }, [])
+  }, [audience])
 
   const confirmBoardExport = useCallback(
     async (scope) => {
@@ -737,6 +755,7 @@ export default function EarningsBoardModal({
           personnel,
           scope,
           rows: scope === 'month' ? rows : null,
+          audience,
         })
         toast.success(
           `Εξαγωγή Πίνακα Απολαβών · ${
@@ -1015,7 +1034,7 @@ export default function EarningsBoardModal({
                         setColDragOverKey(null)
                       }}
                       className={`sticky top-0 z-20 border-r border-white/5 bg-slate-900 ${dens.cellPx} ${dens.headPy} relative cursor-grab text-center active:cursor-grabbing ${
-                        metric.indent ? 'text-slate-400' : 'text-cyan-200'
+                        HEADER_CYAN_KEYS.has(metric.key) ? 'text-cyan-200' : 'text-slate-400'
                       } ${isColOver ? 'bg-cyan-500/20 ring-1 ring-inset ring-cyan-400/40' : ''}`}
                       style={{ width: metricW(metric.key) }}
                       title={`${metric.hint || metric.label} — σύρε για αλλαγή θέσης στήλης`}

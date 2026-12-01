@@ -82,13 +82,21 @@ function placeNewChargeCols(ordered, savedKeys) {
   return list
 }
 
-function loadSavedColKeys() {
+/** Στήλες Πίνακα Εκτάκτων — ίδιες με το modal. */
+const TEMPORARY_COL_KEYS = ['sigma', 'yL', 'yTim', 'pi', 'other', 'invoice']
+
+function loadSavedColKeys(audience = 'permanent') {
+  const temporary = audience === 'temporary'
+  const cols = temporary
+    ? TEMPORARY_COL_KEYS.map((k) => METRIC_COLS.find((c) => c.key === k)).filter(Boolean)
+    : METRIC_COLS
+  const defaults = cols.map((c) => c.key)
   try {
-    const raw = localStorage.getItem(COL_ORDER_KEY)
-    if (!raw) return METRIC_COLS.map((c) => c.key)
+    const raw = localStorage.getItem(temporary ? `${COL_ORDER_KEY}:temporary` : COL_ORDER_KEY)
+    if (!raw) return defaults
     const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return METRIC_COLS.map((c) => c.key)
-    const byKey = new Map(METRIC_COLS.map((c) => [c.key, c]))
+    if (!Array.isArray(parsed)) return defaults
+    const byKey = new Map(cols.map((c) => [c.key, c]))
     const ordered = []
     const seen = new Set()
     for (const key of parsed.map(String)) {
@@ -97,25 +105,25 @@ function loadSavedColKeys() {
         seen.add(key)
       }
     }
-    for (const c of METRIC_COLS) {
+    for (const c of cols) {
       if (!seen.has(c.key)) ordered.push(c.key)
     }
-    return placeNewChargeCols(ordered, parsed.map(String))
+    return temporary ? ordered : placeNewChargeCols(ordered, parsed.map(String))
   } catch {
-    return METRIC_COLS.map((c) => c.key)
+    return defaults
   }
 }
 
-function metricsForExport() {
+function metricsForExport(audience = 'permanent') {
   const byKey = new Map(METRIC_COLS.map((c) => [c.key, c]))
-  return loadSavedColKeys()
+  return loadSavedColKeys(audience)
     .map((k) => byKey.get(k))
     .filter(Boolean)
 }
 
-function loadSavedRowOrder() {
+function loadSavedRowOrder(audience = 'permanent') {
   try {
-    const raw = localStorage.getItem(ORDER_KEY)
+    const raw = localStorage.getItem(audience === 'temporary' ? `${ORDER_KEY}:temporary` : ORDER_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed.map(String) : []
@@ -512,11 +520,12 @@ async function fetchEarningsBoardYearMonths({ personnel, year }) {
   })
 }
 
-export function earningsBoardExportFilename(month, year, scope = 'month') {
+export function earningsBoardExportFilename(month, year, scope = 'month', audience = 'permanent') {
   const y = Number(year) || new Date().getFullYear()
-  if (scope === 'year') return `Pinakas_Apolavon_${y}.xlsx`
+  const base = audience === 'temporary' ? 'Pinakas_Ektakton' : 'Pinakas_Apolavon'
+  if (scope === 'year') return `${base}_${y}.xlsx`
   const m = String(Number(month) || 0).padStart(2, '0')
-  return `Pinakas_Apolavon_${m}_${y}.xlsx`
+  return `${base}_${m}_${y}.xlsx`
 }
 
 /**
@@ -529,10 +538,13 @@ export async function exportEarningsBoardToExcel({
   personnel = [],
   scope = 'month',
   rows: preloadedRows = null,
+  audience = 'permanent',
 }) {
+  const temporary = audience === 'temporary'
   const y = Number(year)
   const m = Number(month)
-  const useYear = scope === 'year'
+  // Οι έκτακτοι εξάγονται μόνο ανά μήνα (τα δεδομένα έτους είναι μόνο για μόνιμους)
+  const useYear = scope === 'year' && !temporary
   if (!Number.isFinite(y)) {
     throw new Error('Μη έγκυρο έτος για εξαγωγή')
   }
@@ -540,7 +552,7 @@ export async function exportEarningsBoardToExcel({
     throw new Error('Μη έγκυρος μήνας για εξαγωγή')
   }
 
-  const metrics = metricsForExport()
+  const metrics = metricsForExport(audience)
   const workbook = XLSX.utils.book_new()
   let rowCount = 0
 
@@ -565,21 +577,24 @@ export async function exportEarningsBoardToExcel({
       )
     }
   } else {
+    if (temporary && !(Array.isArray(preloadedRows) && preloadedRows.length)) {
+      throw new Error('Δεν βρέθηκαν ενεργοί έκτακτοι υπάλληλοι με tech_id')
+    }
     const list =
       Array.isArray(preloadedRows) && preloadedRows.length
-        ? applySavedOrder(preloadedRows, loadSavedRowOrder())
+        ? applySavedOrder(preloadedRows, loadSavedRowOrder(audience))
         : await fetchEarningsBoardMonthRows({ personnel, year: y, month: m })
     rowCount = list.length
     if (!rowCount) {
       throw new Error('Δεν βρέθηκαν ενεργοί μόνιμοι υπάλληλοι με tech_id')
     }
     const monthLabel = MONTH_LABELS[m - 1] || `Μήνας ${m}`
-    const title = `Πίνακας Απολαβών · ${monthLabel} ${y}`
+    const title = `${temporary ? 'Πίνακας Εκτάκτων' : 'Πίνακας Απολαβών'} · ${monthLabel} ${y}`
     const sheet = buildBoardSheet({ title, rows: list, metrics })
     XLSX.utils.book_append_sheet(workbook, sheet, safeSheetName(monthLabel, 'Μήνας'))
   }
 
-  const filename = earningsBoardExportFilename(m, y, useYear ? 'year' : 'month')
+  const filename = earningsBoardExportFilename(m, y, useYear ? 'year' : 'month', audience)
   XLSX.writeFile(workbook, filename)
   return { rowCount, filename, scope: useYear ? 'year' : 'month' }
 }
