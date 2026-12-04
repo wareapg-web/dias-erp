@@ -2733,11 +2733,28 @@ export default function TechAnalysisModal({
               </button>
             )
           })}
-          {activeTab !== 'analysis' ? (
-            <div className="ml-auto flex shrink-0 items-center self-center pr-1">
+          <div className="ml-auto flex shrink-0 items-center gap-2 self-center pb-1 pr-1">
+            {activeTab !== 'analysis' ? (
               <RowDensityToggle density={rowDensity} onCycle={cycleRowDensity} />
-            </div>
-          ) : null}
+            ) : null}
+            {!showTemporaryToolbar ? (
+              <ActionButton
+                compact
+                tone="slate"
+                disabled={hoursTransferSaving || loading || !tech}
+                onClick={handleTransferHours}
+              >
+                {hoursTransferSaving
+                  ? greekCapsLabel('Μεταφορά...')
+                  : greekCapsLabel('Μεταφορά Ωρών')}
+              </ActionButton>
+            ) : null}
+            <ActionButton compact tone="emerald" disabled={saving || loading} onClick={handleSave}>
+              {saving
+                ? greekCapsLabel('Αποθήκευση...')
+                : greekCapsLabel('Οριστική Αποθήκευση ERP')}
+            </ActionButton>
+          </div>
         </div>
 
         {!techIsTemporary ? (
@@ -3919,29 +3936,6 @@ export default function TechAnalysisModal({
         )}
       </div>
 
-      <div className="relative flex flex-wrap items-center gap-2 border-t border-white/10 bg-slate-950/70 px-4 py-3 backdrop-blur-md">
-        {!showTemporaryToolbar ? (
-          <>
-            <ActionButton
-              tone="slate"
-              disabled={hoursTransferSaving || loading || !tech}
-              onClick={handleTransferHours}
-            >
-              {hoursTransferSaving
-                ? greekCapsLabel('Μεταφορά...')
-                : greekCapsLabel('Μεταφορά Ωρών')}
-            </ActionButton>
-            <div className="mx-1 hidden h-6 w-px bg-white/10 sm:block" />
-          </>
-        ) : null}
-        <div className="ml-auto">
-          <ActionButton tone="emerald" disabled={saving || loading} onClick={handleSave}>
-            {saving
-              ? greekCapsLabel('Αποθήκευση...')
-              : greekCapsLabel('Οριστική Αποθήκευση ERP')}
-          </ActionButton>
-        </div>
-      </div>
     </div>
   )
 
@@ -4509,7 +4503,7 @@ function MatrixRow({ label, hint, values, total, selectedMonth, onSelectMonth, i
   )
 }
 
-function ActionButton({ tone, children, disabled, onClick }) {
+function ActionButton({ tone, children, disabled, onClick, compact = false }) {
   const tones = {
     slate: 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10',
     violet:
@@ -4524,7 +4518,9 @@ function ActionButton({ tone, children, disabled, onClick }) {
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex items-center rounded-xl border px-4 py-2 text-sm font-bold shadow-lg transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${tones[tone]}`}
+      className={`inline-flex items-center rounded-xl border font-bold shadow-lg transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 ${
+        compact ? 'px-3 py-1 text-xs' : 'px-4 py-2 text-sm'
+      } ${tones[tone]}`}
     >
       {children}
     </button>
