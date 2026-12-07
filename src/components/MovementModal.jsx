@@ -356,6 +356,8 @@ export default function MovementModal({
   } = useDraggableModal(loanDeleteOpen, MODAL_POS_KEYS.movementLoanDelete)
   const resizeRef = useRef(null)
   const modalSizeRef = useRef(null)
+  const amountInputRef = useRef(null)
+  const amountAutoFocusedRef = useRef(false)
   const [modalSize, setModalSize] = useState(() =>
     loadModalSize(MOVEMENT_MODAL_SIZE_KEY, defaultMovementModalSize)
   )
@@ -840,6 +842,26 @@ export default function MovementModal({
     techIsTemporary,
     settlementBalance,
   ])
+
+  // Νέα κίνηση: ο κέρσορας πάει κατευθείαν στο Ποσό (στο τιμολόγιο: Καθαρό Ποσό).
+  useEffect(() => {
+    if (!open) {
+      amountAutoFocusedRef.current = false
+      return undefined
+    }
+    if (isEdit) return undefined
+    if (typesLoading || types.length === 0 || saving || deleting) return undefined
+    const id = window.setTimeout(() => {
+      const el = amountInputRef.current
+      if (!el || el.disabled) return
+      const active = document.activeElement
+      // Μία φορά στο άνοιγμα· ξανά μόνο αν το πεδίο ξαναστήθηκε και χάθηκε το focus.
+      if (amountAutoFocusedRef.current && active && active !== document.body) return
+      el.focus()
+      amountAutoFocusedRef.current = true
+    }, 30)
+    return () => window.clearTimeout(id)
+  }, [open, isEdit, typesLoading, types.length, saving, deleting, showInvoiceGrossDual])
 
   if (!open) return null
 
@@ -1585,19 +1607,6 @@ export default function MovementModal({
               </div>
             ) : null}
 
-            <div>
-              <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                {greekCapsLabel('Περιγραφή')}
-              </label>
-              <input
-                type="text"
-                value={form.description}
-                onChange={(e) => patch('description', e.target.value)}
-                placeholder="π.χ. 20.00 ώρα/ες x 15.00 €"
-                className="mt-0.5 w-full rounded-lg border border-white/10 bg-slate-950/60 px-2.5 py-1.5 text-sm text-white placeholder:text-slate-600"
-              />
-            </div>
-
             {showInvoiceGrossDual ? (
               <div className="space-y-2">
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1606,6 +1615,7 @@ export default function MovementModal({
                       {greekCapsLabel('Καθαρό Ποσό')}
                     </label>
                     <input
+                      ref={amountInputRef}
                       type="text"
                       inputMode="decimal"
                       autoComplete="off"
@@ -1648,6 +1658,7 @@ export default function MovementModal({
                   {greekCapsLabel('Ποσό (€)')}
                 </label>
                 <input
+                  ref={amountInputRef}
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
@@ -1665,6 +1676,18 @@ export default function MovementModal({
               </div>
             )}
 
+            <div>
+              <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                {greekCapsLabel('Περιγραφή')}
+              </label>
+              <input
+                type="text"
+                value={form.description}
+                onChange={(e) => patch('description', e.target.value)}
+                placeholder="π.χ. 20.00 ώρα/ες x 15.00 €"
+                className="mt-0.5 w-full rounded-lg border border-white/10 bg-slate-950/60 px-2.5 py-1.5 text-sm text-white placeholder:text-slate-600"
+              />
+            </div>
           </fieldset>
 
           <fieldset disabled={formDisabled} className="space-y-2 disabled:opacity-60">
