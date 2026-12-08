@@ -896,12 +896,7 @@ export default function PersonnelPanel({
                   setDragOverPersonId(null)
                 }}
                 onClick={() => onSelect?.(p)}
-                onDoubleClick={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  openEdit(p)
-                }}
-                title="Κλικ: επιλογή · Σύρε: σειρά · Διπλό κλικ: καρτέλα"
+                title="Κλικ: οικονομική ανάλυση · Σύρε: σειρά"
                 className={`flex w-full items-center rounded-xl border text-left transition ${densityStyle.row} ${
                   selected
                     ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-100'

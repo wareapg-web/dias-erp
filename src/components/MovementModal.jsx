@@ -114,6 +114,13 @@ const CROSS_CATEGORY_DEBIT_GIFT_IDS = new Set([11, 12])
 /** Ad-hoc Bonus + δώρα — cross-category χρεώσεις. */
 const CROSS_CATEGORY_DEBIT_IDS = new Set([MANUAL_BONUS_TYPE_ID, ...CROSS_CATEGORY_DEBIT_GIFT_IDS])
 
+/** Υπερωρίες (7): native Λοιπά, αλλά στη Χρέωση επιτρέπεται και στην Κατηγορία Μισθός. */
+const OVERTIME_TYPE_ID = 7
+
+function isOvertimeInSalary(type, category) {
+  return Number(type?.id) === OVERTIME_TYPE_ID && normalizeCategory(category) === 'SALARY'
+}
+
 /** Τύποι που δημιουργούνται αλλού (settlement / LoanModal / αποδοχές) — όχι χειροκίνητα. */
 const EXCLUDED_MANUAL_TYPE_IDS = new Set([
   1, 2, 3, 4, 10, 14, 24, 26, 91, 92, 93, 94, 95, 96, 97, 98,
@@ -162,6 +169,7 @@ function normalizeCategory(value) {
 function effectiveLedgerGroup(type, uiCategory) {
   const cat = normalizeCategory(uiCategory)
   if (type && CROSS_CATEGORY_DEBIT_IDS.has(Number(type.id))) return cat
+  if (isOvertimeInSalary(type, cat)) return 'SALARY'
   if (!type) return cat || 'OTHER'
   return type.ledger_group || (typeIsSalary(type) ? 'SALARY' : 'OTHER')
 }
@@ -220,6 +228,7 @@ function filterTypesForCategorySide(types, category, side) {
     }
 
     if (cat === 'SALARY') {
+      if (!credit && id === OVERTIME_TYPE_ID) return true
       if (!typeIsSalary(t)) return false
       if (credit) return SALARY_CREDIT_IDS.has(id)
       return SALARY_DEBIT_IDS.has(id) || !SALARY_CREDIT_IDS.has(id)
@@ -523,7 +532,7 @@ export default function MovementModal({
     const cat = normalizeCategory(category)
     const salary = CROSS_CATEGORY_DEBIT_IDS.has(Number(t.id))
       ? cat === 'SALARY'
-      : typeIsSalary(t)
+      : isOvertimeInSalary(t, cat) || typeIsSalary(t)
     setForm((prev) => ({
       ...prev,
       type: t.description,

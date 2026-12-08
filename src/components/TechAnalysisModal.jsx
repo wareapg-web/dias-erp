@@ -25,7 +25,7 @@ import {
   emptyEarningsForm,
   earningsFromDb,
 } from '../lib/techEarnings'
-import { fromElInputValue, parseElNumber, toElInputDisplay, formatElNumber } from '../lib/numberFormat'
+import { parseElNumber, formatElNumber } from '../lib/numberFormat'
 import {
   buildOfficeMonthSummary,
   calcOfficeWorkedHours,
@@ -51,10 +51,7 @@ import {
   snapshotToForm,
 } from '../lib/techAgreementVersions'
 import {
-  PAYMENT_TYPES,
-  emptyPaymentForm,
   formatPaymentCredit,
-  paymentToDb,
   paymentTypeLabel,
 } from '../lib/techPayments'
 import {
@@ -300,10 +297,8 @@ export default function TechAnalysisModal({
   )
   const [payments, setPayments] = useState([])
   const [paymentsLoading, setPaymentsLoading] = useState(false)
-  const [paymentsSaving, setPaymentsSaving] = useState(false)
   const [paymentsError, setPaymentsError] = useState(null)
   const [paymentsMissing, setPaymentsMissing] = useState(false)
-  const [paymentForm, setPaymentForm] = useState(emptyPaymentForm)
   const [ledgerRows, setLedgerRows] = useState([])
   const [yearLedgerRows, setYearLedgerRows] = useState([])
   const [ledgerLoading, setLedgerLoading] = useState(false)
@@ -696,7 +691,6 @@ export default function TechAnalysisModal({
   }
 
   useEffect(() => {
-    setPaymentForm(emptyPaymentForm())
     loadPayments()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when tech changes
   }, [tech?.id])
@@ -1985,46 +1979,6 @@ export default function TechAnalysisModal({
     }
   }
 
-  const patchPayment = (field, value) => {
-    setPaymentForm((prev) => ({ ...prev, [field]: value }))
-  }
-
-  const handleSavePayment = async (e) => {
-    e?.preventDefault?.()
-    if (!tech?.id || paymentsMissing) return
-    setPaymentsSaving(true)
-    setPaymentsError(null)
-    try {
-      const payload = paymentToDb(paymentForm, tech, {
-        month: selectedMonth,
-        year: analysisYear,
-      })
-      const { error } = await diasClient.from('payment_entries').insert(payload)
-      if (error) throw error
-      setPaymentForm(emptyPaymentForm())
-      await loadPayments()
-      setLedgerTick((n) => n + 1)
-      toast.success('Η πληρωμή αποθηκεύτηκε.')
-    } catch (err) {
-      const msg = String(err?.message || err || '')
-      let display
-      if (isMissingTableError(err) || msg.includes('payment_date') || msg.includes('payment_type')) {
-        setPaymentsMissing(true)
-        display =
-          'Λείπουν στήλες payment_entries. Τρέξε supabase/04_payment_entries.sql στο DIAS.'
-      } else if (msg.includes('foreign key') || msg.includes('personnel')) {
-        display = 'Ο υπάλληλος πρέπει να υπάρχει στο DIAS personnel (tech_id).'
-      } else {
-        display =
-          formatSupabaseError(err, { table: 'payment_entries', clientLabel: 'DIAS ERP' }) || msg
-      }
-      setPaymentsError(display)
-      toast.error(display)
-    } finally {
-      setPaymentsSaving(false)
-    }
-  }
-
   const showMatrix = activeTab === 'analysis'
   const showMovements = activeTab === 'movements'
   const showEarningsBoard = activeTab === 'earningsBoard'
@@ -2092,7 +2046,9 @@ export default function TechAnalysisModal({
       personnel={personnel}
       adminTechs={adminTechs}
       selectedId={selectedPersonId}
-      onSelect={requestPersonSelect}
+      onSelect={(person) => {
+        if (requestPersonSelect(person)) requestActiveTab('analysis')
+      }}
       onMutated={onPersonnelMutated}
       onSidebarKindChange={setPersonnelSidebarKind}
       initialSidebarKind={personnelSidebarKind}
@@ -2198,100 +2154,11 @@ export default function TechAnalysisModal({
       )}
 
       <div className={`relative space-y-3 ${embedded ? '' : 'flex-1 overflow-y-auto p-4 sm:p-5'}`}>
-        {/* Κεφαλίδα όπως παλιό ERP: μήνας/έτος · στοιχεία · φωτογραφία */}
+        {/* Κεφαλίδα όπως παλιό ERP: στοιχεία · φωτογραφία (μήνας/έτος: δίπλα στο κουμπί Πίνακας Απολαβών) */}
         {tech && (
         <div className="relative z-20 overflow-visible rounded-2xl border border-white/10 bg-slate-900/75 p-2 shadow-xl backdrop-blur-md sm:p-2.5">
           <div className="flex flex-col gap-2 overflow-visible lg:flex-row lg:items-center">
             <div className="flex flex-nowrap items-center gap-2 overflow-visible">
-              <div className="flex shrink-0">
-                <div className="inline-flex h-[38px] items-center gap-0.5 rounded-xl border border-cyan-500/25 bg-gradient-to-b from-slate-900/90 to-slate-950/90 p-0.5 shadow-lg shadow-cyan-950/20">
-                  <button
-                    type="button"
-                    aria-label="Προηγούμενος μήνας"
-                    title="Προηγούμενος μήνας"
-                    onClick={() => stepSelectedMonth(-1)}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
-                  >
-                    <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
-                      <path
-                        fillRule="evenodd"
-                        d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </button>
-                  <span
-                    id="analysis-month"
-                    className="min-w-[7.5rem] select-none px-1 text-center text-xs font-bold uppercase leading-none tracking-[0.08em] text-white"
-                  >
-                    {greekCapsLabel(MONTH_LABELS[selectedMonth - 1] || '')}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Επόμενος μήνας"
-                    title="Επόμενος μήνας"
-                    onClick={() => stepSelectedMonth(1)}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
-                  >
-                    <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
-                      <path
-                        fillRule="evenodd"
-                        d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-              <div className="flex">
-                <div className="inline-flex h-[38px] items-center gap-0.5 rounded-xl border border-cyan-500/25 bg-gradient-to-b from-slate-900/90 to-slate-950/90 p-0.5 shadow-lg shadow-cyan-950/20">
-                  <button
-                    type="button"
-                    aria-label="Προηγούμενο έτος"
-                    title="Προηγούμενο έτος"
-                    onClick={() =>
-                      requestAnalysisYear((y) => Math.max(2020, Number(y) - 1))
-                    }
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
-                  >
-                    <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
-                      <path
-                        fillRule="evenodd"
-                        d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </button>
-                  <input
-                    id="analysis-year"
-                    type="number"
-                    min={2020}
-                    max={2035}
-                    value={analysisYear}
-                    onChange={(e) =>
-                      requestAnalysisYear(Number(e.target.value) || initialYear)
-                    }
-                    className="w-[4.25rem] appearance-none border-0 bg-transparent px-0.5 text-center text-xs font-bold uppercase leading-none tracking-[0.08em] text-white outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Επόμενο έτος"
-                    title="Επόμενο έτος"
-                    onClick={() =>
-                      requestAnalysisYear((y) => Math.min(2035, Number(y) + 1))
-                    }
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
-                  >
-                    <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
-                      <path
-                        fillRule="evenodd"
-                        d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </button>
-                </div>
-              </div>
               {showTechDropdown && (
                 <div className="flex flex-col gap-1">
                   <label htmlFor="analysis-tech" className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -2653,7 +2520,7 @@ export default function TechAnalysisModal({
         </div>
         )}
 
-        <div className="flex">
+        <div className="relative flex flex-wrap items-center gap-2">
           <button
             type="button"
             aria-pressed={showEarningsBoard}
@@ -2682,6 +2549,97 @@ export default function TechAnalysisModal({
               personnelSidebarKind === 'temporary' ? 'Πίνακας Εκτακτών' : 'Πίνακας Απολαβών'
             )}
           </button>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="pointer-events-auto flex shrink-0 gap-2">
+            <div className="inline-flex h-[38px] items-center gap-0.5 rounded-xl border border-cyan-500/25 bg-gradient-to-b from-slate-900/90 to-slate-950/90 p-0.5 shadow-lg shadow-cyan-950/20">
+              <button
+                type="button"
+                aria-label="Προηγούμενος μήνας"
+                title="Προηγούμενος μήνας"
+                onClick={() => stepSelectedMonth(-1)}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
+              >
+                <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
+                  <path
+                    fillRule="evenodd"
+                    d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              </button>
+              <span
+                id="analysis-month"
+                className="min-w-[7.5rem] select-none px-1 text-center text-xs font-bold uppercase leading-none tracking-[0.08em] text-white"
+              >
+                {greekCapsLabel(MONTH_LABELS[selectedMonth - 1] || '')}
+              </span>
+              <button
+                type="button"
+                aria-label="Επόμενος μήνας"
+                title="Επόμενος μήνας"
+                onClick={() => stepSelectedMonth(1)}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
+              >
+                <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
+                  <path
+                    fillRule="evenodd"
+                    d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div className="flex">
+            <div className="inline-flex h-[38px] items-center gap-0.5 rounded-xl border border-cyan-500/25 bg-gradient-to-b from-slate-900/90 to-slate-950/90 p-0.5 shadow-lg shadow-cyan-950/20">
+              <button
+                type="button"
+                aria-label="Προηγούμενο έτος"
+                title="Προηγούμενο έτος"
+                onClick={() =>
+                  requestAnalysisYear((y) => Math.max(2020, Number(y) - 1))
+                }
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
+              >
+                <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
+                  <path
+                    fillRule="evenodd"
+                    d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              </button>
+              <input
+                id="analysis-year"
+                type="number"
+                min={2020}
+                max={2035}
+                value={analysisYear}
+                onChange={(e) =>
+                  requestAnalysisYear(Number(e.target.value) || initialYear)
+                }
+                className="w-[4.25rem] appearance-none border-0 bg-transparent px-0.5 text-center text-xs font-bold uppercase leading-none tracking-[0.08em] text-white outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+              <button
+                type="button"
+                aria-label="Επόμενο έτος"
+                title="Επόμενο έτος"
+                onClick={() =>
+                  requestAnalysisYear((y) => Math.min(2035, Number(y) + 1))
+                }
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-cyan-200 shadow-inner transition hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white active:scale-95"
+              >
+                <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
+                  <path
+                    fillRule="evenodd"
+                    d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+          </div>
         </div>
 
         {/* Tabs παλιού ERP — δεξιά από τη στήλη ονομάτων · σύρε για σειρά */}
@@ -3449,76 +3407,6 @@ export default function TechAnalysisModal({
                 {paymentsError}
               </div>
             )}
-
-            <form
-              onSubmit={handleSavePayment}
-              className="grid gap-3 rounded-2xl border border-white/10 bg-slate-900/75 p-4 shadow-xl backdrop-blur-md sm:grid-cols-2 lg:grid-cols-5"
-            >
-              <div>
-                <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Ημερομηνία
-                </label>
-                <input
-                  type="date"
-                  value={paymentForm.payment_date}
-                  onChange={(e) => patchPayment('payment_date', e.target.value)}
-                  disabled={paymentsMissing || paymentsSaving}
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-white disabled:opacity-50"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Ποσό (€)
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  required
-                  value={toElInputDisplay(paymentForm.amount)}
-                  onChange={(e) => patchPayment('amount', fromElInputValue(e.target.value))}
-                  disabled={paymentsMissing || paymentsSaving}
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 font-mono text-sm text-white disabled:opacity-50"
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Τύπος πληρωμής
-                </label>
-                <DarkSelect
-                  value={paymentForm.payment_type}
-                  onChange={(v) => patchPayment('payment_type', v)}
-                  disabled={paymentsMissing || paymentsSaving}
-                  options={PAYMENT_TYPES.map((t) => ({
-                    value: t.value,
-                    label: t.label,
-                  }))}
-                  className="mt-1 w-full"
-                />
-              </div>
-              <div className="sm:col-span-2 lg:col-span-1">
-                <label className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Αιτιολογία / σχόλια
-                </label>
-                <input
-                  type="text"
-                  value={paymentForm.notes}
-                  onChange={(e) => patchPayment('notes', e.target.value)}
-                  disabled={paymentsMissing || paymentsSaving}
-                  placeholder="προαιρετικό"
-                  className="mt-1 w-full rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-white placeholder:text-slate-600 disabled:opacity-50"
-                />
-              </div>
-              <div className="flex items-end sm:col-span-2 lg:col-span-1">
-                <button
-                  type="submit"
-                  disabled={paymentsMissing || paymentsSaving || !tech}
-                  className="w-full rounded-xl border border-emerald-500/40 bg-emerald-500/20 px-4 py-2.5 text-sm font-bold text-emerald-100 transition hover:bg-emerald-500/30 disabled:opacity-50"
-                >
-                  {paymentsSaving ? 'Αποθήκευση...' : 'Καταχώρηση'}
-                </button>
-              </div>
-            </form>
 
             <div className="overflow-hidden rounded-2xl border border-white/10 bg-slate-900/75 shadow-xl backdrop-blur-md">
               <div className="border-b border-white/10 px-4 py-3">
